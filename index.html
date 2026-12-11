@@ -73,6 +73,7 @@
     padding:11px 18px;border-radius:22px;font-size:14px;z-index:20;opacity:0;transition:opacity .25s;pointer-events:none;max-width:88%;text-align:center}
   .toast.show{opacity:1}
   .cnt{font-size:12px;color:var(--sub);margin-top:6px}
+  .diag{font-size:10px;color:#a9bce0;margin-top:7px;font-variant-numeric:tabular-nums;line-height:1.5;word-break:break-all}
 </style>
 </head>
 <body data-page-node-id="QWWAuCXbSkW7YeUAvlCdF4">
@@ -93,6 +94,7 @@
     <div class="hud" id="hud" style="display:none" data-page-node-id="GO49TzpNPBxRHqLHhevRoD">
       <div class="state" id="state" data-page-node-id="F45uzkQYSqKwBI3UX2EsGF"><span class="dot" data-page-node-id="SKWIapAHKXKsxDbBbhvsKQ"></span><span id="stateTxt" data-page-node-id="Lou3WlN68bljSMxcExjYyZ">坐姿良好</span></div>
       <div class="chips" id="chips" data-page-node-id="Pbc6Y3U5OwFo9zPA5EfKy5"></div>
+      <div class="diag" id="diag">诊断：等待检测…</div>
     </div>
   </div>
   <div class="cnt" data-page-node-id="gxHmy9m3kBi7mxlXUcZA6M">端侧识别，画面不上传、不存储；首次加载后可离线使用</div>
@@ -112,7 +114,7 @@
     </div>
     <div class="field" data-page-node-id="YYRWSyXBLr4kj0GLdWCHCB">
       <div data-page-node-id="NMp0EqyQe4F8ZpBNtqjylD"><label data-page-node-id="qGxwH0mxEnVrFM20sGBlmm">提醒间隔</label><div class="desc" data-page-node-id="C2rVyzKAyzvXk9cRKPrDEF">同一问题重复提醒的间隔</div></div>
-      <select id="selCool" data-page-node-id="pPzyfAUP1cJKMzq7SyxOJy"><option value="15000" data-page-node-id="YStToYMI11TVcsbTycK9m8">15 秒</option><option value="30000" selected data-page-node-id="ENgjpcN1Xt5yrH7VeWez5F">30 秒</option><option value="60000" data-page-node-id="TC67LpGEVmxN1YIPor8H5h">60 秒</option></select>
+      <select id="selCool" data-page-node-id="pPzyfAUP1cJKMzq7SyxOJy"><option value="15000" selected data-page-node-id="YStToYMI11TVcsbTycK9m8">15 秒</option><option value="30000" data-page-node-id="ENgjpcN1Xt5yrH7VeWez5F">30 秒</option><option value="60000" data-page-node-id="TC67LpGEVmxN1YIPor8H5h">60 秒</option></select>
     </div>
     <div class="field" data-page-node-id="pAcldTsl5FY3kCdrtkHvm8">
       <div data-page-node-id="trcQ7ucC6xeMHDdFAMYsGW"><label data-page-node-id="MlFgBqQqufVeJWkaORhWsh">语音提醒</label><div class="desc" data-page-node-id="pVrBZGVibIgNVaHXfByk7e">端侧朗读纠正提示</div></div>
@@ -158,7 +160,7 @@
 const $=id=>document.getElementById(id);
 const video=$('video'),canvas=$('canvas'),ctx=canvas.getContext('2d');
 let pose=null,stream=null,running=false,raf=0,lastFrame=0,sending=false,wakeLock=null;
-let facing='user',voiceOn=true,skelOn=true,sens='mid',coolMs=30000;
+let facing='user',voiceOn=true,skelOn=true,sens='mid',coolMs=15000;
 let baseShoulderFrac=0.30,calibrated=false,calActive=false,calFrames=[],calTimer=0;
 let modelReady=false;
 const logs=[];
@@ -172,9 +174,9 @@ const META={
   body :{name:'身子歪',voice:'身体坐正，两肩放平',pri:1}
 };
 const PROFILE={
-  low :{headH:.22,eye:19,sh:19,tr:23,close:1.45,hold:2500},
-  mid :{headH:.38,eye:14,sh:14,tr:17,close:1.28,hold:1800},
-  high:{headH:.52,eye:10,sh:10,tr:12,close:1.18,hold:1200}
+  low :{headH:.30,eye:16,sh:16,tr:20,close:1.40,hold:2000},
+  mid :{headH:.46,eye:12,sh:12,tr:15,close:1.25,hold:1500},
+  high:{headH:.60,eye:9, sh:9, tr:11,close:1.15,hold:1000}
 };
 const CONNS=[[0,1],[0,4],[1,2],[4,5],[2,3],[5,6],[11,12],[11,13],[13,15],[12,14],[14,16],
              [11,23],[12,24],[23,24]];
@@ -222,7 +224,22 @@ function loadModel(){
       pose=new window.Pose({locateFile:f=>new URL('./'+f,location.href).href});
       pose.setOptions({modelComplexity:0,smoothLandmarks:true,enableSegmentation:false,
         refineFaceLandmarks:false,minDetectionConfidence:.5,minTrackingConfidence:.5,selfieMode:facing==='user'});
-      pose.onResults(r=>{lastResults=r;});
+      pose.onResults(r=>{
+        lastResults=r;
+        if(!running)return;
+        const lm=r&&r.poseLandmarks;
+        ctx.clearRect(0,0,canvas.width,canvas.height);
+        if(!lm||!lm.length){updateHUD([]);updateDiag(null);return;}
+        if(skelOn)drawSkel(lm);
+        if(calActive){
+          const W=video.videoWidth||canvas.width,H=video.videoHeight||canvas.height;
+          const sw=dist({x:lm[11].x*W,y:lm[11].y*H},{x:lm[12].x*W,y:lm[12].y*H})/W;
+          if(sw>.12&&sw<.75)calFrames.push(sw);
+          return;
+        }
+        updateDiag(lm);
+        process(evaluate(lm));
+      });
       const timeout=new Promise((_,rej)=>setTimeout(()=>rej(new Error('模型初始化超时（网络较慢，请重试或换 WiFi）')),90000));
       Promise.race([pose.initialize(),timeout])
         .then(()=>{modelReady=true;badge('模型就绪');resolve();})
@@ -290,6 +307,19 @@ function drawSkel(lm){
     if(!lm[i])return;ctx.beginPath();ctx.arc(lm[i].x*W,lm[i].y*H,Math.max(3,W/260),0,7);ctx.fill();
   });
 }
+function updateDiag(lm){
+  const d=$('diag');if(!d)return;
+  if(!lm||!lm.length){d.textContent='诊断：未检测到人体（镜头需拍到头和双肩）';return;}
+  const W=video.videoWidth||canvas.width,H=video.videoHeight||canvas.height;
+  const P=i=>({x:lm[i].x*W,y:lm[i].y*H});
+  const S1=P(11),S2=P(12),P0=P(0);
+  const sw=dist(S1,S2),sm=mid(S1,S2);
+  const headH=sw>1?(sm.y-P0.y)/sw:0;
+  const eye=(vis(lm,2)&&vis(lm,5))?Math.abs(normAng(lineAng(P(2),P(5)))):0;
+  const shoulder=Math.abs(normAng(lineAng(S1,S2)));
+  const p=PROFILE[sens];
+  d.textContent='诊断 · 头高比 '+headH.toFixed(2)+'(阈'+p.headH+') · 眼斜 '+eye.toFixed(0)+'°(阈'+p.eye+') · 肩斜 '+shoulder.toFixed(0)+'°(阈'+p.sh+') · 灵='+sens;
+}
 function updateHUD(list){
   const st=$('state'),txt=$('stateTxt'),chips=$('chips');
   if(!list.length){st.className='state';txt.textContent='坐姿良好';chips.innerHTML='<span class="chip">监测中</span>';return;}
@@ -302,7 +332,9 @@ function fireIssue(k){
   const t=new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
   logs.unshift({t,text:META[k].voice});if(logs.length>6)logs.pop();
   $('log').innerHTML=logs.map(l=>`<div><span class="t">${l.t}</span>${l.text}</div>`).join('');
+  try{speechSynthesis.resume();}catch(e){}
   speak(META[k].voice);
+  try{if(navigator.vibrate)navigator.vibrate([120,60,120]);}catch(e){}
   const f=$('flash');f.classList.remove('alert');void f.offsetWidth;f.classList.add('alert');
 }
 function process(list){
@@ -310,7 +342,7 @@ function process(list){
   Object.keys(META).forEach(k=>{
     if(list.includes(k)){
       if(!issueStart[k])issueStart[k]=t;
-      if(t-issueStart[k]>=p.hold&&t-(issueLast[k]||0)>=coolMs){issueLast[k]=t;fireIssue(k);}
+      if(t-issueStart[k]>=p.hold&&(!issueLast[k]||t-issueLast[k]>=coolMs)){issueLast[k]=t;fireIssue(k);}
     }else issueStart[k]=0;
   });
   updateHUD(list);
@@ -323,19 +355,7 @@ function loop(ts){
   raf=requestAnimationFrame(loop);
   if(ts-lastFrame<45||sending||video.readyState<2||!pose)return;
   lastFrame=ts;sending=true;
-  pose.send({image:video},ts).then(()=>{
-    const lm=lastResults&&lastResults.poseLandmarks;
-    ctx.clearRect(0,0,canvas.width,canvas.height);
-    if(!lm||!lm.length){updateHUD([]);return;}
-    if(skelOn)drawSkel(lm);
-    if(calActive){
-      const W=video.videoWidth||canvas.width,H=video.videoHeight||canvas.height;
-      const sw=dist({x:lm[11].x*W,y:lm[11].y*H},{x:lm[12].x*W,y:lm[12].y*H})/W;
-      if(sw>.12&&sw<.75)calFrames.push(sw);
-      return;
-    }
-    process(evaluate(lm));
-  }).catch(()=>{}).finally(()=>{sending=false;});
+  pose.send({image:video},ts).catch(()=>{}).finally(()=>{sending=false;});
 }
 
 /* 交互 */
