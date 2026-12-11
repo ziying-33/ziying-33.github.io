@@ -193,8 +193,8 @@ async function preflight(){
   const files=['pose_web.binarypb','pose_solution_packed_assets.data','pose_solution_simd_wasm_bin.wasm'];
   for(const f of files){
     try{
-      const r=await fetch(new URL('./'+f,location.href).href,{cache:'no-store'});
-      if(!r.ok)return '模型资源不可访问：'+f+'（HTTP '+r.status+'）\n请改用完整的静态 HTTPS 网站打开，不要直接双击文件或在预览面板中运行';
+      const r=await fetch(new URL('./'+f,location.href).href,{method:'HEAD',cache:'no-store'});
+      if(!r.ok)return '模型资源不可访问：'+f+'（HTTP '+r.status+'）\n请确认本页网址是 https 静态站点，且模型文件与 index.html 在同一目录';
     }catch(e){return '模型资源读取失败：'+f;}
   }
   return '';
@@ -223,7 +223,7 @@ function loadModel(){
       pose.setOptions({modelComplexity:0,smoothLandmarks:true,enableSegmentation:false,
         refineFaceLandmarks:false,minDetectionConfidence:.5,minTrackingConfidence:.5,selfieMode:facing==='user'});
       pose.onResults(r=>{lastResults=r;});
-      const timeout=new Promise((_,rej)=>setTimeout(()=>rej(new Error('模型初始化超时')),15000));
+      const timeout=new Promise((_,rej)=>setTimeout(()=>rej(new Error('模型初始化超时（网络较慢，请重试或换 WiFi）')),90000));
       Promise.race([pose.initialize(),timeout])
         .then(()=>{modelReady=true;badge('模型就绪');resolve();})
         .catch(e=>{badge('模型加载失败','err');reject(e);});
@@ -344,7 +344,7 @@ async function start(){
   const problem=await preflight();
   if(problem){showError('运行环境不完整',problem.replace(/\n/g,'<br>'));return;}
   try{await loadModel();}catch(e){
-    showError('模型加载失败','无法加载本地姿态模型（'+(e&&e.message?e.message:'未知错误')+'）。<br>请确认 assets/pose 整个文件夹与 index.html 一起部署在完整的静态网站中。');
+    showError('模型加载失败','无法加载本地姿态模型（'+(e&&e.message?e.message:'未知错误')+'）。<br>请保持页面打开耐心等待，或确认网络通畅后重试。');
     return;
   }
   if(!await openCam())return;
